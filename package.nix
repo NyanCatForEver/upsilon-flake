@@ -265,6 +265,6 @@ stdenv.mkDerivation {
   enableParallelBuilding = true;
 
   meta = {
-    mainProgram = "epsilon";
+    mainProgram = "epsilon${langSuffix (lib.head languages)}";
   };
 }
