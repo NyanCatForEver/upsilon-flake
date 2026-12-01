@@ -190,7 +190,7 @@ stdenv.mkDerivation {
           make -j$NIX_BUILD_CORES $makeFlags "''${makeFlagsArray[@]}" PLATFORM=${platform} ${lib.escapeShellArgs flags} ${lib.escapeShellArgs targets}
         '';
 
-      buildBase =
+      buildBoot =
         let
           make = make' [ "MODEL=${bootModel}" ];
         in
@@ -232,7 +232,7 @@ stdenv.mkDerivation {
     in
     ''
       runHook preBuild
-      ${lib.optionalString (!simulator) buildBase}
+      ${lib.optionalString (!simulator) buildBoot}
       ${build}
       runHook postBuild
     '';
