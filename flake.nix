@@ -72,26 +72,19 @@
             simulator = pkgs.callPackage package { inherit src version; };
             default = simulator;
           }
-          //
-            lib.genAttrs'
-              (lib.cartesianProduct {
-                model = models;
-                format = formats;
-              })
-              (
-                { model, format }:
-                lib.nameValuePair "device-${model}-${format}" (
-                  pkgs.callPackage package {
-                    platform = "device";
-                    inherit
-                      version
-                      src
-                      model
-                      format
-                      ;
-                  }
-                )
-              )
+          // lib.genAttrs' models (
+            model:
+            lib.nameValuePair "device-${model}" (
+              pkgs.callPackage package {
+                platform = "device";
+                inherit
+                  version
+                  src
+                  model
+                  ;
+              }
+            )
+          )
         );
     };
 }

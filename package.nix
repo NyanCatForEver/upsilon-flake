@@ -30,17 +30,6 @@ in
   platform ? "simulator",
   model ? null,
   flavor ? if platform == "simulator" then null else "onboarding",
-  format ?
-    if platform == "simulator" then
-      with stdenv.hostPlatform;
-      if isDarwin then
-        "app"
-      else if isLinux then
-        "bin"
-      else
-        throw "Unsupported system: ${stdenv.hostPlatform.system}"
-    else
-      "dfu",
 
   languageGroups ?
     if model == "n0100" then map lib.singleton availableLanguages else lib.singleton availableLanguages,
@@ -64,11 +53,20 @@ let
     else
       throw "Unsupported system: ${stdenv.hostPlatform.system}";
 
+  formats =
+    if simulator then
+      lib.singleton (if host == "macos" then "app" else "bin")
+    else
+      [
+        "bin"
+        "dfu"
+      ];
+
   withBootloader = !simulator && lib.hasSuffix "-bootloader" model;
-  baseModel = lib.removeSuffix "-bootloader" model;
+  bootModel = lib.removeSuffix "-bootloader" model;
 
   outDir = "output/release/${platform}/${if simulator then host else model}";
-  baseOutDir = "output/release/${platform}/${baseModel}";
+  bootOutDir = "output/release/${platform}/${bootModel}";
 
   languageSuffix =
     let
@@ -79,7 +77,7 @@ let
       !unorderedEq languages availableLanguages
     ) ".${lib.concatStringsSep "." languages}";
 
-  epsilonTargets =
+  baseEpsilonTargets =
     let
       target = "epsilon" + lib.optionalString (flavor != null) ".${flavor}";
     in
@@ -91,18 +89,43 @@ let
     else
       [ target ];
 
-  variants = map ({ target, languages }: "${target}${languageSuffix languages}") (
+  epsilonTargets = map ({ target, format }: "${target}.${format}") (
     lib.cartesianProduct {
-      target = epsilonTargets;
-      languages = languageGroups;
+      target = baseEpsilonTargets;
+      format = formats;
     }
   );
 
-  bootloaderBinaries = lib.optional withBootloader "bootloader";
-  flasherBinaries = lib.optionals (!simulator) [
-    "flasher.light"
-    "flasher.verbose"
-  ];
+  bootloaderTargets = lib.optionals withBootloader (map (format: "bootloader.${format}") formats);
+  flasherTargets = lib.optionals (!simulator) (
+    map ({ target, format }: "${target}.${format}") (
+      lib.cartesianProduct {
+        target = [
+          "flasher.light"
+          "flasher.verbose"
+        ];
+        format = formats;
+      }
+    )
+  );
+
+  files =
+    map
+      (
+        {
+          target,
+          languages,
+          format,
+        }:
+        "${target}${languageSuffix languages}.${format}"
+      )
+      (
+        lib.cartesianProduct {
+          target = baseEpsilonTargets;
+          languages = languageGroups;
+          format = formats;
+        }
+      );
 
   mapToLines =
     text: list:
@@ -131,7 +154,7 @@ stdenv.mkDerivation {
         fi
       '';
     in
-    lib.optionalString (theme.src or null != null) ''
+    lib.optionalString ((theme.src or null) != null) ''
       ${ifNeedsDefault ''
         tmp=$(mktemp -d)
         mv themes/themes/local/upsilon_light{,.json} $tmp
@@ -169,11 +192,11 @@ stdenv.mkDerivation {
 
       buildBase =
         let
-          make = make' [ "MODEL=${baseModel}" ];
+          make = make' [ "MODEL=${bootModel}" ];
         in
         lib.concatStringsSep "\n" [
-          (make (map (target: "${target}.${format}") flasherBinaries))
-          (make (map (target: "${target}.${format}") bootloaderBinaries))
+          (make flasherTargets)
+          (make bootloaderTargets)
         ];
 
       build =
@@ -186,18 +209,21 @@ stdenv.mkDerivation {
               ++ lib.singleton "THEME_REPO=local"
               ++ lib.optional (theme.name != null) "THEME_NAME=${theme.name}"
               ++ flags
-            ) (map (target: "${target}.${format}") epsilonTargets);
+            );
         in
         mapToLines (
           languages:
           let
             suffix = languageSuffix languages;
           in
-          make [ "EPSILON_I18N=${lib.concatStringsSep " " languages}" ]
+          make [ "EPSILON_I18N=${lib.concatStringsSep " " languages}" ] epsilonTargets
           + lib.optionalString (suffix != "") (
             mapToLines (
-              target: "mv ${outDir}/${target}.${format} ${outDir}/${target}${suffix}.${format}"
-            ) epsilonTargets
+              baseTarget:
+              mapToLines (
+                format: "mv ${outDir}/${baseTarget}.${format} ${outDir}/${baseTarget}${suffix}.${format}"
+              ) formats
+            ) baseEpsilonTargets
           )
           + ''
             rm ${outDir}/apps/i18n.{o,cpp}
@@ -217,30 +243,28 @@ stdenv.mkDerivation {
       if isDarwin then
         ''
           mkdir -p $out/{Applications,bin}
-          ${mapToLines (variant: ''
-            cp -r ${outDir}/${variant}.${format} $out/Applications/
-            ln -s $out/Applications/${variant}.${format}/Contents/MacOS/Epsilon $out/bin/${variant}
-          '') variants}
+          ${mapToLines (file: ''
+            cp -r ${outDir}/${file} $out/Applications/
+            ln -s $out/Applications/${file}/Contents/MacOS/Epsilon $out/bin/${lib.removeSuffix ".app" file}
+          '') files}
         ''
       else if isLinux then
         ''
           mkdir -p $out/bin
-          ${mapToLines (variant: "cp ${outDir}/${variant}.${format} $out/bin/${variant}") variants}
+          ${mapToLines (file: "cp ${outDir}/${file} $out/bin/${lib.removeSuffix ".bin" file}") files}
         ''
       else
         throw "Unsupported system: ${stdenv.hostPlatform.system}"
     else
       ''
         mkdir -p $out
-        ${mapToLines (variant: "cp ${baseOutDir}/${variant}.${format} $out/") (
-          flasherBinaries ++ bootloaderBinaries
-        )}
-        ${mapToLines (variant: "cp ${outDir}/${variant}.${format} $out/") variants}
+        ${mapToLines (file: "cp ${bootOutDir}/${file} $out/") (flasherTargets ++ bootloaderTargets)}
+        ${mapToLines (file: "cp ${outDir}/${file} $out/") files}
       '';
 
   enableParallelBuilding = true;
 
   meta = {
-    mainProgram = "epsilon${languageSuffix (lib.head languageGroups)}";
+    mainProgram = "${lib.head epsilonTargets}${languageSuffix (lib.head languageGroups)}";
   };
 }
