@@ -1,0 +1,43 @@
+{
+  "nodes": {
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1795761588,
+        "narHash": "sha256-ezVcMHqgm9JpcUJTp2LqhdBJ52vlvU2Xkl9SobPzJFk=",
+        "rev": "78cc855faf4382e44b781c23bf9f456b924ef0e2",
+        "type": "tarball",
+        "url": "https://releases.nixos.org/nixos/unstable/nixos-27.05pre1131287.78cc855faf43/nixexprs.tar.zst"
+      },
+      "original": {
+        "type": "tarball",
+        "url": "https://channels.nixos.org/nixos-unstable/nixexprs.tar.zst"
+      }
+    },
+    "root": {
+      "inputs": {
+        "nixpkgs": "nixpkgs",
+        "upsilon": "upsilon"
+      }
+    },
+    "upsilon": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1795992273,
+        "narHash": "sha256-qAmE8wPTIHO68za/bnrXTQFt/nXs5m3jGymPIap5PzQ=",
+        "ref": "refs/heads/upsilon-dev",
+        "rev": "d7c855c4304654fca93231ce6e3994a87b94f622",
+        "revCount": 14130,
+        "submodules": true,
+        "type": "git",
+        "url": "https://github.com/UpsilonNumworks/Upsilon.git"
+      },
+      "original": {
+        "submodules": true,
+        "type": "git",
+        "url": "https://github.com/UpsilonNumworks/Upsilon.git"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}
