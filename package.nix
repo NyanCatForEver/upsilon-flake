@@ -42,7 +42,7 @@ in
     else
       "dfu",
 
-  languages ?
+  languageGroups ?
     if model == "n0100" then map lib.singleton availableLanguages else lib.singleton availableLanguages,
 
   username ? null,
@@ -55,15 +55,29 @@ in
 let
   simulator = platform == "simulator";
 
+  host =
+    with stdenv.hostPlatform;
+    if isDarwin then
+      "macos"
+    else if isLinux then
+      "linux"
+    else
+      throw "Unsupported system: ${stdenv.hostPlatform.system}";
+
   withBootloader = !simulator && lib.hasSuffix "-bootloader" model;
   baseModel = lib.removeSuffix "-bootloader" model;
 
-  langSuffix =
+  outDir = "output/release/${platform}/${if simulator then host else model}";
+  baseOutDir = "output/release/${platform}/${baseModel}";
+
+  languageSuffix =
     let
       unorderedEq = a: b: (lib.sort lib.lessThan a) == (lib.sort lib.lessThan b);
     in
-    langs:
-    lib.optionalString (!unorderedEq langs availableLanguages) ".${lib.concatStringsSep "." langs}";
+    languages:
+    lib.optionalString (
+      !unorderedEq languages availableLanguages
+    ) ".${lib.concatStringsSep "." languages}";
 
   epsilonTargets =
     let
@@ -77,13 +91,26 @@ let
     else
       [ target ];
 
-  bootloaderBinaries = lib.optional withBootloader "bootloader.${format}";
-  flasherBinaries = lib.optionals (!simulator) (
-    map (target: "${target}.${format}") [
-      "flasher.light"
-      "flasher.verbose"
-    ]
+  variants = map ({ target, languages }: "${target}${languageSuffix languages}") (
+    lib.cartesianProduct {
+      target = epsilonTargets;
+      languages = languageGroups;
+    }
   );
+
+  bootloaderBinaries = lib.optional withBootloader "bootloader";
+  flasherBinaries = lib.optionals (!simulator) [
+    "flasher.light"
+    "flasher.verbose"
+  ];
+
+  mapToLines =
+    text: list:
+    lib.concatStringsSep "\n" (
+      map (x: ''
+        ${text x}
+      '') list
+    );
 in
 stdenv.mkDerivation {
   pname = lib.concatStringsSep "-" (
@@ -96,24 +123,27 @@ stdenv.mkDerivation {
 
   inherit version src;
 
-  postPatch = lib.optionalString (theme.src or null != null) ''
-    local_themes="themes/themes/local"
+  postPatch =
+    let
+      ifNeedsDefault = script: ''
+        if [ ! -f ${theme.src}/upsilon_light.json ]; then
+          ${script}
+        fi
+      '';
+    in
+    lib.optionalString (theme.src or null != null) ''
+      ${ifNeedsDefault ''
+        tmp=$(mktemp -d)
+        mv themes/themes/local/upsilon_light{,.json} $tmp
+      ''}
 
-    if [ ! -f ${theme.src}/upsilon_light.json ]; then
-      tmp=$(mktemp -d)
-      mv $local_themes/upsilon_light{,.json} $tmp
-    fi
+      rm -r themes/themes/local
+      cp -r ${theme.src} themes/themes/local
 
-    rm -r $local_themes
-    cp -r ${theme.src} themes/themes/local
-
-    if [ ! -f ${theme.src}/upsilon_light.json ]; then
-      chmod u+w $local_themes
-      chmod -R u+w $local_themes/upsilon_light || true
-      rm -r $local_themes/upsilon_light{,.json} || true
-      mv $tmp/upsilon_light{,.json} $local_themes
-    fi
-  '';
+      ${ifNeedsDefault ''
+        mv $tmp/upsilon_light{,.json} themes/themes/local
+      ''}
+    '';
 
   nativeBuildInputs = [
     gcc-arm-embedded-13
@@ -136,65 +166,48 @@ stdenv.mkDerivation {
         lib.optionalString (targets != [ ]) ''
           make -j$NIX_BUILD_CORES $makeFlags "''${makeFlagsArray[@]}" PLATFORM=${platform} ${lib.escapeShellArgs flags} ${lib.escapeShellArgs targets}
         '';
+
+      buildBase =
+        let
+          make = make' [ "MODEL=${baseModel}" ];
+        in
+        lib.concatStringsSep "\n" [
+          (make (map (target: "${target}.${format}") flasherBinaries))
+          (make (map (target: "${target}.${format}") bootloaderBinaries))
+        ];
+
+      build =
+        let
+          make =
+            flags:
+            make' (
+              lib.optional (!simulator) "MODEL=${model}"
+              ++ lib.optional (username != null) "OMEGA_USERNAME=${username}"
+              ++ lib.singleton "THEME_REPO=local"
+              ++ lib.optional (theme.name != null) "THEME_NAME=${theme.name}"
+              ++ flags
+            ) (map (target: "${target}.${format}") epsilonTargets);
+        in
+        mapToLines (
+          languages:
+          let
+            suffix = languageSuffix languages;
+          in
+          make [ "EPSILON_I18N=${lib.concatStringsSep " " languages}" ]
+          + lib.optionalString (suffix != "") (
+            mapToLines (
+              target: "mv ${outDir}/${target}.${format} ${outDir}/${target}${suffix}.${format}"
+            ) epsilonTargets
+          )
+          + ''
+            rm ${outDir}/apps/i18n.{o,cpp}
+          ''
+        ) languageGroups;
     in
     ''
       runHook preBuild
-    ''
-    + (
-      let
-        make = make' [ "MODEL=${baseModel}" ];
-      in
-      lib.optionalString (!simulator) (
-        lib.concatStringsSep "\n" [
-          (make flasherBinaries)
-          (make bootloaderBinaries)
-        ]
-      )
-    )
-    + (
-      let
-        make =
-          flags:
-          make' (
-            lib.optional (!simulator) "MODEL=${model}"
-            ++ lib.optional (username != null) "OMEGA_USERNAME=${username}"
-            ++ lib.singleton "THEME_REPO=local"
-            ++ lib.optional (theme.name != null) "THEME_NAME=${theme.name}"
-            ++ flags
-          ) (map (target: "${target}.${format}") epsilonTargets);
-        subdir =
-          if simulator then
-            with stdenv.hostPlatform;
-            if isDarwin then
-              "macos"
-            else if isLinux then
-              "linux"
-            else
-              throw "Unsupported system: ${stdenv.hostPlatform.system}"
-          else
-            model;
-      in
-      lib.concatStringsSep "\n" (
-        map (
-          langs:
-          let
-            suffix = langSuffix langs;
-          in
-          make [ "EPSILON_I18N=${lib.concatStringsSep " " langs}" ]
-          + lib.optionalString (suffix != "") (
-            lib.concatStringsSep "\n" (
-              map (target: ''
-                mv output/release/${platform}/${subdir}/${target}.${format} output/release/${platform}/${subdir}/${target}${suffix}.${format}
-              '') epsilonTargets
-            )
-          )
-          + ''
-            rm output/release/${platform}/${subdir}/apps/i18n.{o,cpp}
-          ''
-        ) languages
-      )
-    )
-    + ''
+      ${lib.optionalString (!simulator) buildBase}
+      ${build}
       runHook postBuild
     '';
 
@@ -204,67 +217,34 @@ stdenv.mkDerivation {
       if isDarwin then
         ''
           mkdir -p $out/{Applications,bin}
+          ${mapToLines (variant: ''
+            cp -r ${outDir}/${variant}.${format} $out/Applications/
+            ln -s $out/Applications/${variant}.${format}/Contents/MacOS/Epsilon $out/bin/${variant}
+          '') variants}
         ''
-        + lib.concatStringsSep "\n" (
-          map (
-            langs:
-            let
-              suffix = langSuffix langs;
-            in
-            lib.concatStringsSep "\n" (
-              map (target: ''
-                cp -r output/release/simulator/macos/${target}${suffix}.${format} $out/Applications/
-                ln -s $out/Applications/${target}${suffix}.${format}/Contents/MacOS/Epsilon $out/bin/${target}${suffix}
-              '') epsilonTargets
-            )
-          ) languages
-        )
       else if isLinux then
         ''
           mkdir -p $out/bin
+          ${mapToLines (variant: ''
+            cp ${outDir}/${variant}.${format} $out/bin/${variant}
+          '') variants}
         ''
-        + lib.concatStringsSep "\n" (
-          map (
-            langs:
-            let
-              suffix = langSuffix langs;
-            in
-            lib.concatStringsSep "\n" (
-              map (target: ''
-                cp output/release/simulator/linux/${target}${suffix}.${format} $out/bin/${target}${suffix}
-              '') epsilonTargets
-            )
-          ) languages
-        )
       else
         throw "Unsupported system: ${stdenv.hostPlatform.system}"
     else
       ''
         mkdir -p $out
-      ''
-      + lib.concatStringsSep "\n" (
-        map (file: "cp output/release/${platform}/${file} $out/") (
-          map (file: "${model}/${file}") (
-            map (target: "${target}.${format}") (
-              lib.concatMap (
-                target:
-                map (
-                  langs:
-                  let
-                    suffix = langSuffix langs;
-                  in
-                  "${target}${suffix}"
-                ) languages
-              ) epsilonTargets
-            )
-          )
-          ++ (map (file: "${baseModel}/${file}") (flasherBinaries ++ bootloaderBinaries))
-        )
-      );
+        ${mapToLines (variant: ''
+          cp ${baseOutDir}/${variant}.${format} $out/
+        '') (flasherBinaries ++ bootloaderBinaries)}
+        ${mapToLines (variant: ''
+          cp ${outDir}/${variant}.${format} $out/
+        '') variants}
+      '';
 
   enableParallelBuilding = true;
 
   meta = {
-    mainProgram = "epsilon${langSuffix (lib.head languages)}";
+    mainProgram = "epsilon${languageSuffix (lib.head languageGroups)}";
   };
 }
