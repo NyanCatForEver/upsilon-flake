@@ -225,21 +225,17 @@ stdenv.mkDerivation {
       else if isLinux then
         ''
           mkdir -p $out/bin
-          ${mapToLines (variant: ''
-            cp ${outDir}/${variant}.${format} $out/bin/${variant}
-          '') variants}
+          ${mapToLines (variant: "cp ${outDir}/${variant}.${format} $out/bin/${variant}") variants}
         ''
       else
         throw "Unsupported system: ${stdenv.hostPlatform.system}"
     else
       ''
         mkdir -p $out
-        ${mapToLines (variant: ''
-          cp ${baseOutDir}/${variant}.${format} $out/
-        '') (flasherBinaries ++ bootloaderBinaries)}
-        ${mapToLines (variant: ''
-          cp ${outDir}/${variant}.${format} $out/
-        '') variants}
+        ${mapToLines (variant: "cp ${baseOutDir}/${variant}.${format} $out/") (
+          flasherBinaries ++ bootloaderBinaries
+        )}
+        ${mapToLines (variant: "cp ${outDir}/${variant}.${format} $out/") variants}
       '';
 
   enableParallelBuilding = true;
