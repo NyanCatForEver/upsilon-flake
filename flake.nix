@@ -60,10 +60,6 @@
             # "n0115"
             "n0115-bootloader"
           ];
-          formats = [
-            "dfu"
-            "bin"
-          ];
         in
         forAllSystems (
           pkgs:
