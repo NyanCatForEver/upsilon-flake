@@ -265,6 +265,6 @@ stdenv.mkDerivation {
   enableParallelBuilding = true;
 
   meta = {
-    mainProgram = "${lib.head epsilonTargets}${languageSuffix (lib.head languageGroups)}";
+    mainProgram = "${lib.head baseEpsilonTargets}${languageSuffix (lib.head languageGroups)}";
   };
 }
