@@ -24,7 +24,6 @@ in
   libX11,
   libxext,
 
-  version,
   src,
 
   platform ? "simulator",
@@ -141,8 +140,8 @@ stdenv.mkDerivation {
     ]
     ++ lib.optional (!simulator) model
   );
-
-  inherit version src;
+  version = src.shortRev or src.dirtyShortRev or "dirty";
+  inherit src;
 
   postPatch =
     let

@@ -52,7 +52,6 @@
 
       packages =
         let
-          version = self.shortRev or self.dirtyShortRev or "unknown";
           src = upsilon;
           models = [
             "n0100"
@@ -69,7 +68,7 @@
         forAllSystems (
           pkgs:
           rec {
-            simulator = pkgs.callPackage package { inherit src version; };
+            simulator = pkgs.callPackage package { inherit src; };
             default = simulator;
           }
           // lib.genAttrs' models (
@@ -78,7 +77,6 @@
               pkgs.callPackage package {
                 platform = "device";
                 inherit
-                  version
                   src
                   model
                   ;
