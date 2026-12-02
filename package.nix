@@ -163,6 +163,7 @@ stdenv.mkDerivation {
       cp -r ${theme.src} themes/themes/local
 
       ${ifNeedsDefault ''
+        chmod u+w themes/themes/local
         mv $tmp/${defaultTheme}{,.json} themes/themes/local
       ''}
     '';
