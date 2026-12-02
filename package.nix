@@ -42,6 +42,7 @@ in
 }:
 
 let
+  upsilon = lib.hasInfix "UPSILON_VERSION" (builtins.readFile "${src}/build/config.mak");
   simulator = platform == "simulator";
 
   host =
@@ -100,10 +101,7 @@ let
   flasherTargets = lib.optionals (!simulator) (
     map ({ target, format }: "${target}.${format}") (
       lib.cartesianProduct {
-        target = [
-          "flasher.light"
-          "flasher.verbose"
-        ];
+        target = (lib.singleton "flasher.light") ++ (lib.optional upsilon "flasher.verbose");
         format = formats;
       }
     )
@@ -148,8 +146,9 @@ stdenv.mkDerivation {
 
   postPatch =
     let
+      defaultTheme = if upsilon then "upsilon_light" else "omega_light";
       ifNeedsDefault = script: ''
-        if [ ! -f ${theme.src}/upsilon_light.json ]; then
+        if [ ! -f ${theme.src}/${defaultTheme}.json ]; then
           ${script}
         fi
       '';
@@ -157,14 +156,14 @@ stdenv.mkDerivation {
     lib.optionalString ((theme.src or null) != null) ''
       ${ifNeedsDefault ''
         tmp=$(mktemp -d)
-        mv themes/themes/local/upsilon_light{,.json} $tmp
+        mv themes/themes/local/${defaultTheme}{,.json} $tmp
       ''}
 
       rm -r themes/themes/local
       cp -r ${theme.src} themes/themes/local
 
       ${ifNeedsDefault ''
-        mv $tmp/upsilon_light{,.json} themes/themes/local
+        mv $tmp/${defaultTheme}{,.json} themes/themes/local
       ''}
     '';
 
